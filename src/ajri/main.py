@@ -55,13 +55,26 @@ def main() -> None:
             "forecast_days": 0,
             "timezone": "Europe/Belgrade",
         }
-        response = httpx.get(url, params=params, timeout=30)
-        response.raise_for_status()
-        data = response.json()
+
+        try:
+            response = httpx.get(url, params=params, timeout=30)
+            response.raise_for_status()
+            data = response.json()
+        except httpx.HTTPStatusError as exc:
+            print(f"HTTP error for {city['name']}: status {exc.response.status_code}")
+            continue
+        except httpx.RequestError as exc:
+            print(f"Network error for {city['name']}: {type(exc).__name__}: {exc}")
+            continue
+        except Exception as exc:
+            print(f"Unexpected error for {city['name']}: {type(exc).__name__}: {exc}")
+            continue
 
         if is_valid_response(data):
             out = bronze_path / f"{city['name'].lower()}.json"
             out.write_text(json.dumps(data, indent=2), encoding="utf-8")
         else:
-            print(f"Skipping for {city['name']} because the data is invalid")
+            print(
+                f"Invalid response for {city['name']}: missing hourly data or variables"
+            )
 
