@@ -21,6 +21,25 @@ cities: list[City] = [
     {"name": "Ferizaj", "lat": 42.3702, "lon": 21.1553},
 ]
 
+HOURLY_VARS = ["pm10", "pm2_5", "nitrogen_dioxide", "ozone", "european_aqi"]
+
+
+def is_valid_response(data: dict) -> bool:
+    if "hourly" not in data:
+        return False
+
+    if "time" not in data["hourly"]:
+        return False
+
+    if len(data["hourly"]["time"]) == 0:
+        return False
+
+    for v in HOURLY_VARS:
+        if v not in data["hourly"]:
+            return False
+
+    return True
+
 
 def main() -> None:
     url = "https://air-quality-api.open-meteo.com/v1/air-quality"
@@ -31,15 +50,18 @@ def main() -> None:
         params = {
             "latitude": city["lat"],
             "longitude": city["lon"],
-            "hourly": ["pm10", "pm2_5"],
-            # "past_days": 30,
-            # "forecast_days": 0,
+            "hourly": HOURLY_VARS,
+            "past_days": 30,
+            "forecast_days": 0,
+            "timezone": "Europe/Belgrade",
         }
         response = httpx.get(url, params=params, timeout=30)
         response.raise_for_status()
         data = response.json()
 
-        out = bronze_path / f"{city['name'].lower()}.json"
-        out.write_text(json.dumps(data, indent=2), encoding="utf-8")
-
+        if is_valid_response(data):
+            out = bronze_path / f"{city['name'].lower()}.json"
+            out.write_text(json.dumps(data, indent=2), encoding="utf-8")
+        else:
+            print(f"Skipping for {city['name']} because the data is invalid")
 
