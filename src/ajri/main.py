@@ -43,9 +43,25 @@ def is_valid_response(data: dict) -> bool:
 
 def read_latest_bronze(bronze_root: Path) -> dict[str, dict]:
     folders = [item for item in bronze_root.iterdir() if item.is_dir()]
-def main() -> None:
+
+    if len(folders) == 0:
+        raise FileNotFoundError("No bronze runs found")
+
+    latest = max(folders)
+
+    result = {}
+    for path in sorted(latest.glob("*.json")):
+        result[path.stem] = json.loads(path.read_text(encoding="utf-8"))
+
+    if len(result) == 0:
+        raise FileNotFoundError(f"No JSON files in {latest}")
+
+    return result
+
+
+def extract_to_bronze(bronze_path: Path) -> None:
     url = "https://air-quality-api.open-meteo.com/v1/air-quality"
-    bronze_path = Path("data") / "bronze" / date.today().isoformat()
+    bronze_path / date.today().isoformat()
     bronze_path.mkdir(parents=True, exist_ok=True)
 
     for city in cities:
@@ -80,16 +96,8 @@ def main() -> None:
                 f"Invalid response for {city['name']}: missing hourly data or variables"
             )
 
-    if len(folders) == 0:
-        raise FileNotFoundError("No bronze runs found")
 
-    latest = max(folders)
-
-    result = {}
-    for path in sorted(latest.glob("*.json")):
-        result[path.stem] = json.loads(path.read_text(encoding="utf-8"))
-
-    if len(result) == 0:
-        raise FileNotFoundError(f"No JSON files in {latest}")
-
-    return result
+def main() -> None:
+    bronze_root = Path("data") / "bronze"
+    extract_to_bronze(bronze_root)
+    bronze = read_latest_bronze(bronze_root)
