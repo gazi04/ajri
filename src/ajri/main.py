@@ -61,8 +61,8 @@ def read_latest_bronze(bronze_root: Path) -> dict[str, dict]:
 
 def extract_to_bronze(bronze_path: Path) -> None:
     url = "https://air-quality-api.open-meteo.com/v1/air-quality"
-    bronze_path / date.today().isoformat()
-    bronze_path.mkdir(parents=True, exist_ok=True)
+    run_path = bronze_path / date.today().isoformat()
+    run_path.mkdir(parents=True, exist_ok=True)
 
     for city in cities:
         params = {
@@ -89,7 +89,7 @@ def extract_to_bronze(bronze_path: Path) -> None:
             continue
 
         if is_valid_response(data):
-            out = bronze_path / f"{city['name'].lower()}.json"
+            out = run_path / f"{city['name'].lower()}.json"
             out.write_text(json.dumps(data, indent=2), encoding="utf-8")
         else:
             print(
