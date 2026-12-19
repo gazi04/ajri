@@ -4,6 +4,7 @@ from pathlib import Path
 from typing import TypedDict
 
 import httpx
+import pandas as pd
 
 
 class City(TypedDict):
@@ -97,7 +98,27 @@ def extract_to_bronze(bronze_path: Path) -> None:
             )
 
 
+def flatten_bronze(bronze: dict[str, dict]) -> pd.DataFrame:
+    frames = []
+
+    for slug, data in bronze.items():
+        frame = pd.DataFrame(data["hourly"])
+        frame["city"] = slug
+        frame["latitude"] = data["latitude"]
+        frame["longitude"] = data["longitude"]
+        frames.append(frame)
+
+    return pd.concat(frames, ignore_index=True)
+
+
 def main() -> None:
     bronze_root = Path("data") / "bronze"
     extract_to_bronze(bronze_root)
     bronze = read_latest_bronze(bronze_root)
+
+    df = flatten_bronze(bronze)
+
+    print(df.shape)
+    print(df["city"].value_counts())
+    print(df.head())
+    print(df.index.is_unique)
