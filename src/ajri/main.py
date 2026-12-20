@@ -1,7 +1,8 @@
 import json
-from datetime import date
+from datetime import date, datetime
 from pathlib import Path
 from typing import TypedDict
+from zoneinfo import ZoneInfo
 
 import httpx
 import pandas as pd
@@ -125,13 +126,26 @@ def clean_types(df: pd.DataFrame) -> pd.DataFrame:
     return df
 
 
+def add_columns(df: pd.DataFrame, ingested_at: datetime) -> pd.DataFrame:
+
+    df["date"] = df["timestamp"].dt.date
+    df["hour"] = df["timestamp"].dt.hour
+    df["ingested_at"] = ingested_at
+    return df
+
+
 def main() -> None:
+    run_at = datetime.now(ZoneInfo("Europe/Belgrade")).replace(
+        tzinfo=None, microsecond=0
+    )
+
     bronze_root = Path("data") / "bronze"
     extract_to_bronze(bronze_root)
     bronze = read_latest_bronze(bronze_root)
 
     df = flatten_bronze(bronze)
     df = clean_types(df)
+    df = add_columns(df, run_at)
 
     print(df.shape)
     print(df["city"].value_counts())
