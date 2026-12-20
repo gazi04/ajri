@@ -23,6 +23,7 @@ cities: list[City] = [
 ]
 
 HOURLY_VARS = ["pm10", "pm2_5", "nitrogen_dioxide", "ozone", "european_aqi"]
+POLLUTANTS = ["pm10", "pm2_5", "no2", "o3", "european_aqi"]
 
 
 def is_valid_response(data: dict) -> bool:
@@ -111,12 +112,26 @@ def flatten_bronze(bronze: dict[str, dict]) -> pd.DataFrame:
     return pd.concat(frames, ignore_index=True)
 
 
+def clean_types(df: pd.DataFrame) -> pd.DataFrame:
+    df = df.rename(
+        columns={"time": "timestamp", "nitrogen_dioxide": "no2", "ozone": "o3"}
+    )
+
+    df["timestamp"] = pd.to_datetime(df["timestamp"])
+
+    for col in POLLUTANTS:
+        df[col] = pd.to_numeric(df[col], errors="coerce").astype("float64")
+
+    return df
+
+
 def main() -> None:
     bronze_root = Path("data") / "bronze"
     extract_to_bronze(bronze_root)
     bronze = read_latest_bronze(bronze_root)
 
     df = flatten_bronze(bronze)
+    df = clean_types(df)
 
     print(df.shape)
     print(df["city"].value_counts())
