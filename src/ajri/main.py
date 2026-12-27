@@ -25,6 +25,26 @@ cities: list[City] = [
 
 HOURLY_VARS = ["pm10", "pm2_5", "nitrogen_dioxide", "ozone", "european_aqi"]
 POLLUTANTS = ["pm10", "pm2_5", "no2", "o3", "european_aqi"]
+MAX_PM2_5 = 1000
+MAX_PM10 = 2000
+REASONS = [
+    "DUPLICATE",
+    "MISSING_VALUES",
+    "NEGATIVE_VALUE",
+    "OUT_OF_RANGE",
+    "FUTURE_TIMESTAMP",
+]
+
+
+def _reject(
+    df: pd.DataFrame, bad: pd.Series, reason: str, rejected: dict[str, dict[str, int]]
+) -> pd.DataFrame:
+    counts = df.loc[bad, "city"].value_counts()
+
+    for city, count in counts.items():
+        rejected[city][reason] += int(count)
+
+    return df.loc[~bad]
 
 
 def is_valid_response(data: dict) -> bool:
@@ -134,12 +154,54 @@ def add_columns(df: pd.DataFrame, ingested_at: datetime) -> pd.DataFrame:
     return df
 
 
+def apply_quality_rules(df: pd.DataFrame, now: datetime) -> tuple[pd.DataFrame, dict]:
+    rows_in = len(df)
+    rejected = {city: {reason: 0 for reason in REASONS} for city in df["city"].unique()}
+
+    bad = df.duplicated(subset=["city", "timestamp"], keep="first")
+    df = _reject(df, bad, "DUPLICATE", rejected)
+
+    bad = df["pm2_5"].isna() & df["pm10"].isna()
+    df = _reject(df, bad, "MISSING_VALUES", rejected)
+
+    bad = (df[POLLUTANTS] < 0).any(axis=1)
+    df = _reject(df, bad, "NEGATIVE_VALUE", rejected)
+
+    bad = (df["pm2_5"] > MAX_PM2_5) | (df["pm10"] > MAX_PM10)
+    df = _reject(df, bad, "OUT_OF_RANGE", rejected)
+
+    bad = df["timestamp"] > now
+    df = _reject(df, bad, "FUTURE_TIMESTAMP", rejected)
+
+    rows_out = len(df)
+    rejected_total = sum(sum(reason.values()) for reason in rejected.values())
+    assert rows_in - rejected_total == rows_out
+
+    report = {
+        "rows_in": rows_in,
+        "rows_out": rows_out,
+        "rejected_total": rejected_total,
+        "rejected": rejected,
+    }
+
+    return (df, report)
+
+
+def write_silver(df: pd.DataFrame, report: dict, silver_root: Path) -> None:
+    silver_root.mkdir(parents=True, exist_ok=True)
+    df.to_csv(silver_root / "air_quality_hourly.csv", index=False)
+
+    with open(silver_root / "quality_report.json", "w", encoding="utf-8") as file:
+        json.dump(report, file, indent=2, ensure_ascii=False)
+
+
 def main() -> None:
     run_at = datetime.now(ZoneInfo("Europe/Belgrade")).replace(
         tzinfo=None, microsecond=0
     )
 
     bronze_root = Path("data") / "bronze"
+
     extract_to_bronze(bronze_root)
     bronze = read_latest_bronze(bronze_root)
 
@@ -147,7 +209,12 @@ def main() -> None:
     df = clean_types(df)
     df = add_columns(df, run_at)
 
-    print(df.shape)
-    print(df["city"].value_counts())
-    print(df.head())
-    print(df.index.is_unique)
+    silver_root = Path("data") / "silver"
+    df, report = apply_quality_rules(df, run_at)
+    write_silver(df, report, silver_root)
+
+    print(df.describe())
+    # print(df.shape)
+    # print(df["city"].value_counts())
+    # print(df.head())
+    # print(df.index.is_unique)
