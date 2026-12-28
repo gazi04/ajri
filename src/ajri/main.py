@@ -27,6 +27,7 @@ HOURLY_VARS = ["pm10", "pm2_5", "nitrogen_dioxide", "ozone", "european_aqi"]
 POLLUTANTS = ["pm10", "pm2_5", "no2", "o3", "european_aqi"]
 MAX_PM2_5 = 1000
 MAX_PM10 = 2000
+MINIMUM_HOURS = 18
 REASONS = [
     "DUPLICATE",
     "MISSING_VALUES",
@@ -193,6 +194,46 @@ def write_silver(df: pd.DataFrame, report: dict, silver_root: Path) -> None:
 
     with open(silver_root / "quality_report.json", "w", encoding="utf-8") as file:
         json.dump(report, file, indent=2, ensure_ascii=False)
+
+
+def classify_aqi(aqi: float) -> str:
+    if pd.isna(aqi):
+        return "Unknown"
+    elif aqi > 100:
+        return "Extremely poor"
+    elif aqi > 80:
+        return "Very poor"
+    elif aqi > 60:
+        return "Poor"
+    elif aqi > 40:
+        return "Moderate"
+    elif aqi > 20:
+        return "Fair"
+    else:
+        return "Good"
+
+
+def build_gold(silver: pd.DataFrame) -> pd.DataFrame:
+    gold = (
+        silver.groupby(["city", "date"], as_index=False)
+        .agg(
+            avg_pm2_5=("pm2_5", "mean"),
+            max_pm2_5=("pm2_5", "max"),
+            avg_pm10=("pm10", "mean"),
+            max_pm10=("pm10", "max"),
+            avg_no2=("no2", "mean"),
+            avg_o3=("o3", "mean"),
+            avg_european_aqi=("european_aqi", "mean"),
+            max_european_aqi=("european_aqi", "max"),
+            hours_count=("timestamp", "count"),
+        )
+        .round(1)
+    )
+
+    gold["is_complete"] = gold["hours_count"] >= MINIMUM_HOURS
+    gold["aqi_category"] = gold["avg_european_aqi"].apply(classify_aqi)
+
+    return gold
 
 
 def main() -> None:
